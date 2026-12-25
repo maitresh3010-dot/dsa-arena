@@ -1,0 +1,25 @@
+# Local secrets & personal docs
+.env
+.env.local
+docs/
+
+# Python / Virtual environment
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Django
+db.sqlite3
+staticfiles/
+media/
+
+# Local test artifacts
+cookies.txt
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

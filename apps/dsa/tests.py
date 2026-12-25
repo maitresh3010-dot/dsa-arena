@@ -1,0 +1,94 @@
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import override_settings
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from .models import Problem, Topic, UserProgress
+
+User = get_user_model()
+
+
+@override_settings(
+    CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}},
+    REST_FRAMEWORK={
+        'DEFAULT_AUTHENTICATION_CLASSES': ('apps.users.authentication.CookieJWTAuthentication',),
+        'DEFAULT_PERMISSION_CLASSES': ('rest_framework.permissions.IsAuthenticatedOrReadOnly',),
+        'DEFAULT_FILTER_BACKENDS': (
+            'django_filters.rest_framework.DjangoFilterBackend',
+            'rest_framework.filters.SearchFilter',
+            'rest_framework.filters.OrderingFilter',
+        ),
+        'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+        'PAGE_SIZE': 20,
+        'DEFAULT_THROTTLE_CLASSES': (),
+    },
+)
+class DsaMilestone1Tests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command('seed_dsa')
+        cls.user1 = User.objects.create_user(username='u1', email='u1@test.com', password='Password!123')
+        cls.user2 = User.objects.create_user(username='u2', email='u2@test.com', password='Password!123')
+
+    def test_seed_dsa_is_idempotent(self):
+        call_command('seed_dsa')
+        self.assertEqual(Topic.objects.count(), 6)
+        self.assertEqual(Problem.objects.count(), 24)
+        self.assertEqual(Problem.objects.filter(is_battle_ready=True).count(), 4)
+
+    def test_topics_endpoint_returns_annotations(self):
+        res = self.client.get(reverse('dsa-topics'))
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 6)
+        self.assertEqual(res.data[0]['slug'], 'arrays')
+        self.assertEqual(res.data[0]['total_problems'], 4)
+
+    def test_problems_endpoint_filters_and_hides_hidden_cases(self):
+        res = self.client.get(reverse('dsa-problems'), {'is_battle_ready': 'true'})
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['count'], 4)
+        for problem in res.data['results']:
+            self.assertNotIn('hidden_cases', problem)
+            self.assertIn('sample_cases', problem)
+            self.assertIn('topic', problem)
+
+        filtered = self.client.get(
+            reverse('dsa-problems'),
+            {'topic__slug': 'arrays', 'search': 'Two Sum'},
+        )
+        self.assertEqual(filtered.status_code, status.HTTP_200_OK)
+        self.assertEqual(filtered.data['count'], 1)
+        self.assertEqual(filtered.data['results'][0]['title'], 'Two Sum')
+
+    def test_progress_upsert_requires_auth_and_prevents_idor(self):
+        problem = Problem.objects.get(title='Two Sum')
+        url = reverse('dsa-progress-upsert', args=[problem.id])
+
+        # Anonymous denied
+        self.assertEqual(self.client.put(url, {'status': 'SOLVED'}, format='json').status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Authenticated as user1; attempts to spoof user2 id in body
+        self.client.force_authenticate(user=self.user1)
+        res = self.client.put(
+            url,
+            {'user': self.user2.id, 'status': 'SOLVED', 'notes': 'Used hash map'},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertIsNotNone(res.data['solved_at'])
+
+        # Progress belongs strictly to user1, never user2
+        self.assertTrue(UserProgress.objects.filter(user=self.user1, problem=problem, status='SOLVED').exists())
+        self.assertFalse(UserProgress.objects.filter(user=self.user2, problem=problem).exists())
+
+        # PATCH updates notes without clearing solved_at
+        patch_res = self.client.patch(url, {'notes': 'O(n) time'}, format='json')
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_res.data['notes'], 'O(n) time')
+        self.assertIsNotNone(patch_res.data['solved_at'])
+
+        # Authenticated topics view shows solved_count = 1 for arrays
+        topics_res = self.client.get(reverse('dsa-topics'))
+        self.assertEqual(topics_res.data[0]['solved_count'], 1)
