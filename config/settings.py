@@ -17,6 +17,9 @@ env = environ.Env(
     DATABASE_URL=(str, 'postgres://postgres:postgrespassword@127.0.0.1:5432/dsa_db'),
     REDIS_URL=(str, 'redis://127.0.0.1:6379/0'),
     ALLOWED_HOSTS=(list, ['localhost', '127.0.0.1']),
+    CORS_ALLOWED_ORIGINS=(list, ['http://localhost:5173']),
+    CSRF_TRUSTED_ORIGINS=(list, ['http://localhost:5173']),
+    EMAIL_BACKEND=(str, 'django.core.mail.backends.console.EmailBackend'),
 )
 
 # Read .env file if present (does not overwrite existing OS environment variables)
@@ -143,19 +146,26 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Email
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': env('EMAIL_BACKEND') if not DEBUG else 'django.core.mail.backends.console.EmailBackend',
     },
 }
 
 
 # CORS (Frontend on Vite localhost:5173)
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:5173',
-]
-CSRF_TRUSTED_ORIGINS = [
-    'http://localhost:5173',
-]
+CORS_ALLOWED_ORIGINS = env('CORS_ALLOWED_ORIGINS')
+CSRF_TRUSTED_ORIGINS = env('CSRF_TRUSTED_ORIGINS')
+CSRF_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_HTTPONLY = False
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
+
+if not DEBUG:
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 
 # Django REST Framework
@@ -189,7 +199,7 @@ REST_FRAMEWORK = {
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-    'ROTATE_REFRESH_TOKENS': False,
+    'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_COOKIE_ACCESS': 'access_token',
     'AUTH_COOKIE_REFRESH': 'refresh_token',

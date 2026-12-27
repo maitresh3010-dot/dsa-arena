@@ -1,5 +1,5 @@
 from django.core.cache import cache
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -33,7 +33,10 @@ class TopicListView(APIView):
     @extend_schema(responses={200: TopicSerializer(many=True)})
     def get(self, request):
         cache_key = _topics_cache_key(request.user)
-        cached_data = cache.get(cache_key)
+        try:
+            cached_data = cache.get(cache_key)
+        except Exception:
+            cached_data = None
         if cached_data is not None:
             return Response(cached_data, status=status.HTTP_200_OK)
 
@@ -54,7 +57,10 @@ class TopicListView(APIView):
 
         queryset = queryset.order_by('order_index', 'id')
         data = TopicSerializer(queryset, many=True).data
-        cache.set(cache_key, data, timeout=TOPICS_CACHE_TTL)
+        try:
+            cache.set(cache_key, data, timeout=TOPICS_CACHE_TTL)
+        except Exception:
+            pass
         return Response(data, status=status.HTTP_200_OK)
 
 
@@ -72,7 +78,17 @@ class ProblemListView(generics.ListAPIView):
     ordering_fields = ['id', 'title', 'difficulty']
 
     def get_queryset(self):
-        return Problem.objects.select_related('topic').all()
+        qs = Problem.objects.select_related('topic').all()
+        user = self.request.user
+        if user.is_authenticated:
+            qs = qs.prefetch_related(
+                Prefetch(
+                    'user_progress',
+                    queryset=UserProgress.objects.filter(user=user),
+                    to_attr='prefetched_progress',
+                )
+            )
+        return qs
 
 
 class UserProgressUpsertView(APIView):
@@ -122,7 +138,10 @@ class UserProgressUpsertView(APIView):
             response_status = status.HTTP_200_OK
 
         # Invalidate this user's cached topics so solved_count stays fresh
-        cache.delete(_topics_cache_key(request.user))
+        try:
+            cache.delete(_topics_cache_key(request.user))
+        except Exception:
+            pass
         return Response(UserProgressSerializer(progress).data, status=response_status)
 
     @extend_schema(request=UserProgressSerializer, responses={200: UserProgressSerializer, 201: UserProgressSerializer})
