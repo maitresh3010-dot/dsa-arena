@@ -1,133 +1,151 @@
-# DSA Arena — Backend
+# DSA Arena — DSA Hub & Real-Time Battle Playground
 
-Backend API for **DSA Arena**, built with **Django 6**, **Django REST Framework**, **PostgreSQL**, and **Redis**.
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Django](https://img.shields.io/badge/Django-DRF%20%2B%20Channels-092E20?style=for-the-badge&logo=django&logoColor=white)
+![React](https://img.shields.io/badge/React-Vite%20%2B%20Tailwind-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=for-the-badge&logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
-Provides cookie-based JWT authentication, curated DSA topics & problems with filtering/search/pagination, per-user progress tracking, Redis caching & throttling, and OpenAPI/Swagger documentation.
+A scalable, production-grade **Data Structures & Algorithms (DSA) Practice Hub** and **Real-Time Multiplayer Coding Arena**. Students can follow a structured Basic-to-Advanced DSA roadmap, track personal notes and revision queues, and compete in live 1v1 or multiplayer coding battles with automated sandboxed code evaluation.
+
+---
+
+## Key Features
+
+* **Structured Topic-Wise DSA Roadmap:** Curated problems from **Basic $\rightarrow$ Advanced** across Arrays, Strings, Linked Lists, Trees, Graphs, Dynamic Programming, and Advanced topics.
+* **Progress Tracking & Revision Queue:** Mark problems as `Todo`, `Solved`, or `Revision`, and attach personal intuition notes and C++/Python code snippets.
+* **Real-Time Multiplayer Battle Rooms:** Create or join private rooms (`DSA-4F2`) via WebSockets with a server-authoritative countdown timer and live opponent status pings.
+* **Automated Sandboxed Code Execution:** Asynchronous grading of C++, Python, and Java submissions against hidden test cases using Celery and Judge0 CE.
+* **Competitive ELO & Leaderboard:** Atomic ELO rating updates with a real-time $O(\log N)$ global leaderboard powered by Redis Sorted Sets (`ZSET`).
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Client["Client Layer (Vercel / CDN)"]
+        UI["React + Tailwind + Monaco Editor"]
+    end
+
+    subgraph App["Application Server (Daphne ASGI)"]
+        DRF["Django + DRF (REST API & JWT)"]
+        CH["Django Channels (WebSockets)"]
+    end
+
+    subgraph Data["Data & Caching Layer"]
+        PG[("PostgreSQL 16<br/>Composite Indexes & Row Locks")]
+        RD[("Redis 7<br/>Cache • Pub/Sub • ELO ZSET • Broker")]
+    end
+
+    subgraph Async["Async Execution Layer"]
+        CW["Celery Workers"]
+        J0["Judge0 CE Sandbox (Docker)"]
+    end
+
+    UI -- "HTTPS REST" --> DRF
+    UI <-- "WebSockets (WSS)" --> CH
+    DRF --> PG
+    DRF <--> RD
+    CH <--> RD
+    RD -- "Enqueue Job" --> CW
+    CW -- "Hidden Tests & Verdict" --> PG
+    CW -- "Run Code" --> J0
+    J0 -- "Result" --> CW
+    CW -- "Publish Verdict" --> RD
+```
 
 ---
 
 ## Tech Stack
 
-- **Framework:** Django 6.1, Django REST Framework 3.18
-- **Database:** PostgreSQL 16 (`psycopg` v3)
-- **Cache & Rate Limiting:** Redis 7 (`django-redis`)
-- **Auth:** JWT in `HttpOnly`, `SameSite=Lax` cookies (`djangorestframework-simplejwt` with refresh token blacklisting)
-- **Filtering & Docs:** `django-filter`, `drf-spectacular` (Swagger UI), `django-cors-headers`
-- **Local Services:** Docker Compose
+| Layer | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Frontend** | React (Vite), Tailwind CSS, Monaco Editor | Responsive dark-mode UI & in-browser VS Code editor |
+| **Backend API** | Django, Django REST Framework, `drf-spectacular` | REST APIs, `HttpOnly` JWT auth, Swagger docs |
+| **Real-Time** | Django Channels, Daphne (ASGI) | Persistent WebSocket connections for live battle rooms |
+| **Database** | PostgreSQL 16 | Primary storage with composite B-Tree indexes & `JSONField` |
+| **Cache & Broker** | Redis 7 (`django-redis`) | API caching, Channels Pub/Sub, rate limiting, ELO leaderboard |
+| **Async & Sandbox** | Celery, Judge0 CE | Non-blocking, isolated code compilation and grading |
+| **Infrastructure** | Docker Compose | Local containerized PostgreSQL, Redis, and sandbox setup |
 
 ---
 
-## Project Structure
+## Local Development Setup (Windows / Linux)
 
-```text
-dsa-arena-backend/
-├── apps/
-│   ├── users/          # Custom User model (elo_rating, current_streak) & JWT cookie auth
-│   ├── dsa/            # Topic, Problem, UserProgress models, APIs & seed_dsa command
-│   └── battles/        # Reserved for battle matchmaking & judging
-├── config/
-│   ├── settings.py     # Environment-driven config (django-environ)
-│   └── urls.py         # API, Swagger UI, and Admin routing
-├── docker-compose.yml  # PostgreSQL 16 + Redis 7 services
-├── .env.example        # Environment variable template
-├── manage.py
-└── requirements.txt
+### Prerequisites
+* **Docker Desktop** (running with WSL 2 on Windows)
+* **Python 3.11+**
+* **Git**
+
+### 1. Clone the Repository
+```bash
+git clone https://github.com/<your-username>/dsa-arena-backend.git
+cd dsa-arena-backend
 ```
 
----
+### 2. Start PostgreSQL & Redis
+```bash
+docker compose up -d
+docker compose ps
+```
 
-## Quick Start
-
-### 1. Clone & install dependencies
-
+### 3. Set Up Virtual Environment & Dependencies
+**Windows (PowerShell):**
 ```powershell
-git clone https://github.com/maitresh3010-dot/dsa-arena-backend.git
-cd dsa-arena-backend
-
 python -m venv venv
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+copy .env.example .env
 ```
 
-### 2. Configure environment variables
-
-Copy `.env.example` to `.env` and fill in your values (especially `SECRET_KEY`):
-
-```powershell
-Copy-Item .env.example .env
+**Linux / macOS:**
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
 ```
 
-```env
-DEBUG=True
-SECRET_KEY=replace-with-a-strong-random-secret-key
-ALLOWED_HOSTS=localhost,127.0.0.1
-DATABASE_URL=postgres://postgres:postgrespassword@127.0.0.1:5432/dsa_db
-REDIS_URL=redis://127.0.0.1:6379/0
-```
-
-### 3. Start PostgreSQL & Redis
-
-Make sure **Docker Desktop** is running, then:
-
-```powershell
-docker compose up -d
-```
-
-### 4. Migrate, seed data & run server
-
-```powershell
+### 4. Run Migrations, Seed Data & Start Server
+```bash
+python manage.py makemigrations
 python manage.py migrate
 python manage.py seed_dsa
 python manage.py runserver
 ```
 
-- **Swagger UI:** http://127.0.0.1:8000/api/docs/
-- **OpenAPI Schema:** http://127.0.0.1:8000/api/schema/
-- **Django Admin:** http://127.0.0.1:8000/admin/
+### 5. Explore Interactive API Docs
+Open your browser and visit:
+* **Swagger UI:** `http://127.0.0.1:8000/api/docs/`
 
 ---
 
-## API Endpoints
+## Core API Endpoints (Milestone 1)
 
-### Auth (`/api/auth/`)
 | Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/auth/register/` | Register a user and set `HttpOnly` JWT cookies |
+| :--- | :--- | :--- |
+| `POST` | `/api/auth/register/` | Register a new user |
 | `POST` | `/api/auth/login/` | Authenticate and set `HttpOnly` JWT cookies |
-| `POST` | `/api/auth/logout/` | Blacklist refresh token and clear auth cookies |
-| `GET` | `/api/auth/me/` | Return the currently authenticated user |
-
-### DSA (`/api/dsa/`)
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/dsa/topics/` | List topics ordered by `order_index` (Redis cached 10 min, annotated with `total_problems` & `solved_count`) |
-| `GET` | `/api/dsa/problems/` | Paginated list (20/page) filterable by `topic__slug`, `difficulty`, `platform`, `is_battle_ready`, and `search`. Excludes `hidden_cases`. |
-| `PUT` / `PATCH` | `/api/dsa/progress/<problem_id>/` | Create/update authenticated user's progress (`TODO`, `SOLVED`, `REVISION`, `notes`, `code_snippet`) |
-
-### Rate Limits (Redis-backed)
-- **Anonymous:** `20/min`
-- **Authenticated:** `100/min`
-
-### CORS
-- `CORS_ALLOW_CREDENTIALS = True`
-- Allowed origin: `http://localhost:5173`
+| `GET` | `/api/auth/me/` | Get current authenticated user profile |
+| `GET` | `/api/dsa/topics/` | List ordered DSA topics (Redis cached, 10 min TTL) |
+| `GET` | `/api/dsa/problems/` | Paginated & filterable problem list (excludes `hidden_cases`) |
+| `PATCH` | `/api/dsa/progress/<id>/` | Update personal status (`Solved`/`Revision`), notes, and code |
 
 ---
 
-## Seed Command
+## Development Roadmap
 
-`python manage.py seed_dsa` is **idempotent** (safe to run multiple times) and populates:
-- **6 Topics:** Arrays, Strings, Linked Lists, Trees, Graphs, Dynamic Programming
-- **24 Problems:** Basic to Advanced (including **4 battle-ready** problems with `statement`, `sample_cases`, and `hidden_cases`)
+- [x] **Architecture & System Design:** Database ERD, indexing strategy, caching, and scaling blueprint
+- [ ] **Milestone 1:** Django + DRF + PostgreSQL composite indexes + Redis cache + Seed script
+- [ ] **Milestone 2:** React + Tailwind DSA Roadmap UI, filters, progress bars, and notes modal
+- [ ] **Milestone 3:** Real-Time Battle Rooms with Django Channels, Redis Pub/Sub, and Monaco Editor
+- [ ] **Milestone 4:** Asynchronous code execution with Celery + Judge0 CE & Redis `ZSET` Leaderboard
+- [ ] **Milestone 5:** Production hardening, Stage 1 ₹0/month deployment (Render + Neon + Upstash + Vercel), and Locust load testing
 
 ---
 
-## Running Tests
+## License
 
-```powershell
-# With PostgreSQL running
-python manage.py test apps.users apps.dsa --verbosity=2
-
-# Offline with in-memory SQLite
-$env:DATABASE_URL="sqlite:///:memory:"; python manage.py test apps.users apps.dsa --verbosity=2
-```
+This project is open-source and available under the [MIT License](LICENSE).
